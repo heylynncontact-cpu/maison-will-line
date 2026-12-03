@@ -200,7 +200,6 @@ button, input, select, textarea { font: inherit; color: inherit; letter-spacing:
 .field label { font-weight: 600; font-size: .84rem; color: var(--ink-2); }
 .input { width: 100%; border: 0; background: var(--panel); border-radius: 12px; padding: 12px 14px; font-size: 1rem; min-height: 46px; box-shadow: inset 0 0 0 1.5px transparent; transition: box-shadow .15s, background .15s; }
 .input:focus { outline: none; box-shadow: inset 0 0 0 1.5px var(--sage-ink); background: var(--card); }
-.input.code { text-transform: uppercase; letter-spacing: .2em; font-weight: 700; }
 textarea.input { min-height: 80px; resize: vertical; }
 .form-grid { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
 .form-grid .full { grid-column: 1 / -1; }
@@ -211,13 +210,6 @@ textarea.input { min-height: 80px; resize: vertical; }
 .linkish { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; font-size: .86rem; font-weight: 600; align-self: center; }
 .linkish:hover { color: var(--ink); }
 
-/* Codes */
-.codes { display: flex; flex-direction: column; gap: 6px; }
-.code-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 14px; align-items: center; background: var(--panel); border-radius: 14px; padding: 10px 10px 10px 16px; }
-.code-row .cv { font-weight: 700; letter-spacing: .16em; font-variant-numeric: tabular-nums; }
-.code-row .cl { color: var(--muted); font-size: .86rem; overflow-wrap: anywhere; }
-.code-row .tools { display: flex; gap: 6px; }
-.code-row .icon-btn { background: var(--card); }
 .share { font-size: .84rem; color: var(--muted); overflow-wrap: anywhere; }
 .share b { color: var(--ink-2); font-weight: 600; }
 
@@ -254,15 +246,11 @@ textarea.input { min-height: 80px; resize: vertical; }
     <div class="mono" aria-hidden="true">W&amp;L</div>
     <h1>La maison de Will et Line</h1>
     <div class="top-right">
-      <div class="seg" id="adminSeg" hidden>
-        <button type="button" data-act="view" data-view="list" id="segList">Liste</button>
-        <button type="button" data-act="view" data-view="codes" id="segCodes">Codes</button>
-      </div>
       <div class="who" id="who" hidden><span id="whoName"></span><button type="button" data-act="logout">Sortir</button></div>
     </div>
   </header>
 
-  <div class="demo-banner" id="demoBanner" hidden><span class="dot"></span><span><b>Mode démo</b> · rien n'est enregistré. Code invité : <b>MAISON</b>. Connexion Line / Will : n'importe quelle date (JJMMAAAA) et mot de passe.</span></div>
+  <div class="demo-banner" id="demoBanner" hidden><span class="dot"></span><span><b>Mode démo</b> · rien n'est enregistré. Invités : juste un prénom. Connexion Line / Will : n'importe quelle date (JJMMAAAA) et mot de passe.</span></div>
 
   <main id="app"><p class="loading">Chargement…</p></main>
 </div>
@@ -309,8 +297,6 @@ const shopOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, "
 const safeUrl = (url) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.href : ""; } catch { return ""; } };
 const store = { get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
-const randomCode = () => { const a = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; let s = ""; for (let i = 0; i < 6; i++) s += a[Math.floor(Math.random() * a.length)]; return s; };
-const cleanCode = (c) => String(c || "").toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 24);
 
 /* ============================================================
    BACKEND DÉMO (en mémoire)
@@ -329,30 +315,24 @@ function createDemoBackend() {
     { name: "Olivier en pot (1,20 m)", room: "Jardin & extérieur", price: 89, link: "https://www.truffaut.com/", note: "Exemple", fav: false },
   ].map((it, i) => ({ id: "d" + i, image: "", purchased: false, purchasedBy: null, purchasedByUid: null, purchasedAt: null, createdAt: now - i * 1000, ...it }));
   items[3] = { ...items[3], purchased: true, purchasedBy: "Carolina", purchasedByUid: "g-demo", purchasedAt: now };
-  let codes = [{ id: "MAISON", label: "Démo · famille & amis", createdAt: now }];
-  let me = null, authCb = () => {}, itemsCb = null, codesCb = null;
+  let me = null, authCb = () => {}, itemsCb = null;
   const emitItems = () => itemsCb && itemsCb(items.map((x) => ({ ...x })));
-  const emitCodes = () => codesCb && codesCb(codes.map((x) => ({ ...x })));
   const wait = (ms = 250) => new Promise((r) => setTimeout(r, ms));
   return {
     mode: "demo",
     onAuth(cb) { authCb = cb; setTimeout(() => cb(me), 50); },
     async signInAdmin(id) { await wait(); const email = await loginEmail(id); if (!email) throw new Error("bad"); me = { role: "admin", uid: "admin-" + email, name: email.startsWith("will") ? "Will" : "Line" }; authCb(me); },
-    async joinWithCode(code, name) {
+    async join(name) {
       await wait();
-      if (!codes.some((c) => c.id === code)) throw new Error("bad-code");
       me = { role: "guest", uid: "g-" + Math.random().toString(36).slice(2), name }; authCb(me);
     },
-    async signOut() { me = null; itemsCb = codesCb = null; authCb(null); },
+    async signOut() { me = null; itemsCb = null; authCb(null); },
     onItems(cb) { itemsCb = cb; emitItems(); return () => { itemsCb = null; }; },
     async addItem(data) { await wait(150); items.unshift({ ...data, id: "d" + id++, purchased: false, purchasedBy: null, purchasedByUid: null, purchasedAt: null, createdAt: Date.now() }); emitItems(); },
     async updateItem(iid, data) { await wait(150); items = items.map((x) => (x.id === iid ? { ...x, ...data } : x)); emitItems(); },
     async deleteItem(iid) { await wait(150); items = items.filter((x) => x.id !== iid); emitItems(); },
     async markPurchased(iid, name) { await wait(150); items = items.map((x) => (x.id === iid ? { ...x, purchased: true, purchasedBy: name, purchasedByUid: me.uid, purchasedAt: Date.now() } : x)); emitItems(); },
     async unmark(iid) { await wait(150); items = items.map((x) => (x.id === iid ? { ...x, purchased: false, purchasedBy: null, purchasedByUid: null, purchasedAt: null } : x)); emitItems(); },
-    onCodes(cb) { codesCb = cb; emitCodes(); return () => { codesCb = null; }; },
-    async addCode(code, label) { await wait(150); if (codes.some((c) => c.id === code)) throw new Error("exists"); codes.push({ id: code, label, createdAt: Date.now() }); emitCodes(); },
-    async deleteCode(code) { await wait(150); codes = codes.filter((c) => c.id !== code); emitCodes(); }
   };
 }
 
@@ -392,14 +372,14 @@ async function createFirebaseBackend(cfg) {
       });
     },
     async signInAdmin(id, pw) { const email = await loginEmail(id); if (!email) throw new Error("unknown"); await authM.signInWithEmailAndPassword(auth, email, pw); },
-    async joinWithCode(code, name) {
+    async join(name) {
       if (auth.currentUser && !auth.currentUser.isAnonymous) await authM.signOut(auth);
       if (!auth.currentUser) await authM.signInAnonymously(auth);
       const uid = auth.currentUser.uid;
       joiningUid = uid;
       try {
-        await setDoc(doc(db, "guests", uid), { code, name, joinedAt: serverTimestamp() });
-      } catch (e) { joiningUid = null; throw new Error("bad-code"); }
+        await setDoc(doc(db, "guests", uid), { name, joinedAt: serverTimestamp() });
+      } catch (e) { joiningUid = null; throw e; }
       authCb({ role: "guest", uid, name });
     },
     async signOut() { joiningUid = null; await authM.signOut(auth); },
@@ -416,16 +396,7 @@ async function createFirebaseBackend(cfg) {
     async markPurchased(id, name) {
       await updateDoc(doc(db, "items", id), { purchased: true, purchasedBy: name, purchasedByUid: auth.currentUser.uid, purchasedAt: serverTimestamp() });
     },
-    async unmark(id) { await updateDoc(doc(db, "items", id), { purchased: false, purchasedBy: null, purchasedByUid: null, purchasedAt: null }); },
-    onCodes(cb) {
-      return onSnapshot(collection(db, "codes"), (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data(), createdAt: ms(d.data().createdAt) }))), (e) => console.error(e));
-    },
-    async addCode(code, label) {
-      const ref = doc(db, "codes", code);
-      if ((await getDoc(ref)).exists()) throw new Error("exists");
-      await setDoc(ref, { label, createdAt: serverTimestamp() });
-    },
-    async deleteCode(code) { await deleteDoc(doc(db, "codes", code)); }
+    async unmark(id) { await updateDoc(doc(db, "items", id), { purchased: false, purchasedBy: null, purchasedByUid: null, purchasedAt: null }); }
   };
 }
 
@@ -477,24 +448,19 @@ function startSubs() {
   S.loaded = false;
   S.unsubs.push(S.api.onItems((items) => { S.items = items; S.loaded = true; if (S.view === "list") render(); }, async (e) => {
     if (e && e.code === "permission-denied" && S.me?.role === "guest") {
-      toast("Ce code n'est plus actif. Demande un nouveau code à Line ou Will.");
+      toast("Ta session a expiré. Retape ton prénom pour revenir sur la liste.");
       await S.api.signOut();
     }
   }));
-  if (S.me.role === "admin") S.unsubs.push(S.api.onCodes((codes) => { S.codes = codes.sort((a, b) => a.createdAt - b.createdAt); if (S.view === "codes") render(); }));
 }
 
 function render() {
   const me = S.me, isIn = me && ["guest", "admin"].includes(me.role), admin = me?.role === "admin";
   $("#who").hidden = !isIn;
   if (isIn) $("#whoName").textContent = me.name;
-  $("#adminSeg").hidden = !admin;
-  $("#segList").setAttribute("aria-pressed", S.view === "list");
-  $("#segCodes").setAttribute("aria-pressed", S.view === "codes");
   if (!me) return renderGate();
   if (me.role === "none") return renderNoAdmin();
   if (me.role === "error") { app.innerHTML = `<div class="card gate"><p class="error">Connexion impossible pour le moment. Vérifie ta connexion internet puis recharge la page.</p></div>`; return; }
-  if (admin && S.view === "codes") return renderCodes();
   renderList();
 }
 
@@ -504,12 +470,12 @@ function renderGate() {
     app.innerHTML = `
       <form class="card gate" id="adminForm" novalidate>
         <div class="card-head"><h2>Connexion</h2></div>
-        <p class="lead">Espace Line et Will, pour ajouter des articles et gérer les codes.</p>
+        <p class="lead">Espace Line et Will, pour ajouter et modifier les articles.</p>
         <div class="field"><label for="adminId">Date de naissance</label><input class="input" id="adminId" inputmode="numeric" autocomplete="username" placeholder="JJMMAAAA" maxlength="10" required></div>
         <div class="field"><label for="adminPw">Mot de passe</label><input class="input" id="adminPw" type="password" autocomplete="current-password" required></div>
         <p class="error" id="gateErr" hidden></p>
         <button class="btn dark block" type="submit">Se connecter</button>
-        <button class="linkish" type="button" data-act="gate" data-gate="guest">J'ai un code invité</button>
+        <button class="linkish" type="button" data-act="gate" data-gate="guest">Je suis invité·e</button>
       </form>`;
     $("#adminForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -524,8 +490,7 @@ function renderGate() {
   app.innerHTML = `
     <form class="card gate" id="guestForm" novalidate>
       <div class="card-head"><h2>Liste de souhaits</h2></div>
-      <p class="lead">Entre le code reçu de Line ou Will.</p>
-      <div class="field"><label for="guestCode">Code d'accès</label><input class="input code" id="guestCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" required></div>
+      <p class="lead">Entre ton prénom pour voir la liste.</p>
       <div class="field"><label for="guestName">Prénom</label><input class="input" id="guestName" autocomplete="given-name" maxlength="40" required></div>
       <p class="error" id="gateErr" hidden></p>
       <button class="btn dark block" type="submit">Accéder à la liste</button>
@@ -535,14 +500,13 @@ function renderGate() {
   if (saved) $("#guestName").value = saved;
   $("#guestForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const code = cleanCode($("#guestCode").value), name = $("#guestName").value.trim().slice(0, 40);
+    const name = $("#guestName").value.trim().slice(0, 40);
     const err = $("#gateErr"), btn = e.target.querySelector("[type=submit]");
     err.hidden = true;
-    if (!code) { err.textContent = "Entre le code d'accès."; err.hidden = false; return; }
     if (!name) { err.textContent = "Entre ton prénom."; err.hidden = false; return; }
     btn.disabled = true;
-    try { store.set("guestName", name); await S.api.joinWithCode(code, name); }
-    catch (ex) { err.textContent = ex.message === "bad-code" ? "Ce code ne fonctionne pas. Vérifie l'orthographe ou redemande-le." : "Connexion impossible. Vérifie ta connexion internet."; err.hidden = false; }
+    try { store.set("guestName", name); await S.api.join(name); }
+    catch (ex) { console.error(ex); err.textContent = "Connexion impossible. Vérifie ta connexion internet puis réessaie."; err.hidden = false; }
     finally { btn.disabled = false; }
   });
 }
@@ -613,7 +577,7 @@ function renderList() {
     <section class="card" aria-label="Articles">
       <div class="card-head">
         <h2>${ICON.list}${S.room === "Tout" ? "Articles" : esc(S.room)}</h2>
-        ${admin ? `<button class="btn dark" data-act="add">${ICON.plus}Ajouter</button>` : ""}
+        ${admin ? `<div style="display:flex;gap:8px"><button class="btn line" data-act="share">${ICON.copy}Partager</button><button class="btn dark" data-act="add">${ICON.plus}Ajouter</button></div>` : ""}
       </div>
       ${toolbar}
       ${shown.length ? `<div class="rows">${shown.map((x) => row(x, admin)).join("")}</div>`
@@ -649,44 +613,7 @@ function row(x, admin) {
   </article>`;
 }
 
-/* ---------- Codes ---------- */
 const siteUrl = () => location.href.split("#")[0].split("?")[0];
-function renderCodes() {
-  const rows = S.codes.map((c) => `
-    <div class="code-row">
-      <span class="cv">${esc(c.id)}</span>
-      <span class="cl">${esc(c.label || "Sans nom")}</span>
-      <span class="tools">
-        <button class="icon-btn" data-act="copycode" data-code="${esc(c.id)}" aria-label="Copier le message d'invitation">${ICON.copy}</button>
-        <button class="icon-btn" data-act="delcode" data-code="${esc(c.id)}" aria-label="Supprimer le code">${ICON.trash}</button>
-      </span>
-    </div>`).join("");
-  app.innerHTML = `
-    <div class="grid">
-      <section class="card">
-        <div class="card-head"><h2>${ICON.key}Codes invités</h2><span style="color:var(--muted);font-size:.85rem">${S.codes.length} actif${S.codes.length > 1 ? "s" : ""}</span></div>
-        <div class="codes">${rows || `<p style="margin:0;color:var(--muted)">Aucun code pour l'instant.</p>`}</div>
-        <p class="share">Supprimer un code coupe l'accès à ceux qui l'utilisent. Lien du site : <b>${esc(siteUrl())}</b></p>
-      </section>
-      <form class="card" id="codeForm" novalidate>
-        <div class="card-head"><h2>${ICON.plus}Nouveau code</h2></div>
-        <div class="form-grid">
-          <div class="field"><label for="newCode">Code</label><input class="input code" id="newCode" maxlength="24" value="${randomCode()}"></div>
-          <div class="field"><label for="newLabel">Pour qui ?</label><input class="input" id="newLabel" maxlength="40" placeholder="Famille, collègues…"></div>
-        </div>
-        <p class="error" id="codeErr" hidden></p>
-        <button class="btn dark block" type="submit">Créer le code</button>
-      </form>
-    </div>`;
-  $("#codeForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const code = cleanCode($("#newCode").value), label = $("#newLabel").value.trim(), err = $("#codeErr");
-    err.hidden = true;
-    if (code.length < 4) { err.textContent = "Le code doit faire au moins 4 caractères (lettres et chiffres)."; err.hidden = false; return; }
-    try { await S.api.addCode(code, label); toast(`Code ${code} créé`); render(); }
-    catch (ex) { err.textContent = ex.message === "exists" ? "Ce code existe déjà." : "Création impossible. Réessaie."; err.hidden = false; }
-  });
-}
 
 /* ---------- Feuilles ---------- */
 function openSheet(html, onMount) {
@@ -792,9 +719,8 @@ document.addEventListener("click", async (e) => {
   if (act === "buy") { const it = find(el.dataset.id); it && buySheet(it); return; }
   if (act === "del") { const it = find(el.dataset.id); it && confirmSheet("Supprimer cet article ?", `« ${esc(it.name)} » disparaîtra de la liste pour tout le monde.`, "Supprimer", () => S.api.deleteItem(it.id)); return; }
   if (act === "unmark") { const it = find(el.dataset.id); if (it) { try { await S.api.unmark(it.id); toast("Remis dans la liste"); } catch { toast("Action impossible."); } } return; }
-  if (act === "delcode") { const c = el.dataset.code; confirmSheet(`Supprimer le code ${esc(c)} ?`, "Les personnes qui l'utilisent n'auront plus accès à la liste.", "Supprimer", () => S.api.deleteCode(c)); return; }
-  if (act === "copycode") {
-    const msg = `Salut ! Voici notre liste de souhaits pour la maison : ${siteUrl()}\nCode d'accès : ${el.dataset.code}\nQuand tu achètes quelque chose, marque-le comme acheté pour éviter les doublons. Merci ! Will & Line`;
+  if (act === "share") {
+    const msg = `Salut ! Voici notre liste de souhaits pour la maison : ${siteUrl()}\nTu entres juste ton prénom. Quand tu achètes quelque chose, marque-le comme acheté pour éviter les doublons. Merci ! Will & Line`;
     try { await navigator.clipboard.writeText(msg); toast("Message d'invitation copié"); }
     catch { openSheet(`<h2>Message d'invitation</h2><textarea class="input" id="inviteMsg" style="min-height:140px">${esc(msg)}</textarea><button class="btn dark block" data-act="close">Fermer</button>`, (s) => s.querySelector("textarea").select()); }
   }
