@@ -349,7 +349,6 @@ async function createFirebaseBackend(cfg) {
   const db = fs.getFirestore(app);
   const { doc, getDoc, setDoc, collection, onSnapshot, addDoc, updateDoc, deleteDoc, serverTimestamp, query, orderBy } = fs;
   let authCb = () => {};
-  let joiningUid = null;
   const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
 
   return {
@@ -360,10 +359,9 @@ async function createFirebaseBackend(cfg) {
         if (!u) return cb(null);
         try {
           if (u.isAnonymous) {
-            const s = await getDoc(doc(db, "guests", u.uid));
-            if (s.exists()) return cb({ role: "guest", uid: u.uid, name: s.data().name });
-            if (joiningUid === u.uid) return; // inscription en cours
-            return cb(null);
+            // Invité : le prénom est gardé sur son téléphone, aucune vérification côté base.
+            const name = store.get("guestName", "");
+            return cb(name ? { role: "guest", uid: u.uid, name } : null);
           }
           const a = await getDoc(doc(db, "admins", u.uid));
           if (a.exists()) return cb({ role: "admin", uid: u.uid, name: a.data().name || (u.email || "").split("@")[0] });
@@ -373,16 +371,12 @@ async function createFirebaseBackend(cfg) {
     },
     async signInAdmin(id, pw) { const email = await loginEmail(id); if (!email) throw new Error("unknown"); await authM.signInWithEmailAndPassword(auth, email, pw); },
     async join(name) {
+      store.set("guestName", name);
       if (auth.currentUser && !auth.currentUser.isAnonymous) await authM.signOut(auth);
       if (!auth.currentUser) await authM.signInAnonymously(auth);
-      const uid = auth.currentUser.uid;
-      joiningUid = uid;
-      try {
-        await setDoc(doc(db, "guests", uid), { name, joinedAt: serverTimestamp() });
-      } catch (e) { joiningUid = null; throw e; }
-      authCb({ role: "guest", uid, name });
+      authCb({ role: "guest", uid: auth.currentUser.uid, name });
     },
-    async signOut() { joiningUid = null; await authM.signOut(auth); },
+    async signOut() { await authM.signOut(auth); },
     onItems(cb, onErr) {
       return onSnapshot(query(collection(db, "items"), orderBy("createdAt", "desc")),
         (snap) => cb(snap.docs.map((d) => { const x = d.data(); return { id: d.id, ...x, createdAt: ms(x.createdAt), purchasedAt: ms(x.purchasedAt) }; })),
@@ -447,10 +441,11 @@ function startSubs() {
   stopSubs();
   S.loaded = false;
   S.unsubs.push(S.api.onItems((items) => { S.items = items; S.loaded = true; if (S.view === "list") render(); }, async (e) => {
-    if (e && e.code === "permission-denied" && S.me?.role === "guest") {
-      toast("Ta session a expiré. Retape ton prénom pour revenir sur la liste.");
-      await S.api.signOut();
-    }
+    S.loaded = true; S.items = [];
+    app.innerHTML = `<div class="card gate"><div class="card-head"><h2>Liste indisponible</h2></div>
+      <p class="lead">${e && e.code === "permission-denied"
+        ? "La base refuse l'accès : les règles Firebase ne sont pas à jour."
+        : "Impossible de charger la liste. Vérifie ta connexion internet puis recharge la page."}</p></div>`;
   }));
 }
 
